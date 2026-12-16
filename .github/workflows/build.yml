@@ -40,18 +40,8 @@ jobs:
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
-          # keep every apt source; only if update fails, drop the failing third-party ones and retry
-          if ! sudo apt-get update -o Acquire::Retries=3; then
-            echo "--- apt-get update failed; disabling unused third-party sources ---"
-            for f in /etc/apt/sources.list.d/*; do
-              [ -e "$f" ] || continue
-              case "$f" in
-                *ubuntu*|*debian*) echo "keep: $f" ;;
-                *) echo "remove: $f"; sudo rm -f "$f" ;;
-              esac
-            done
-            sudo apt-get update -o Acquire::Retries=3
-          fi
+          # never touch apt sources: keep them all, just let update fail softly and retry
+          sudo apt-get update -o Acquire::Retries=3 || sudo apt-get update -o Acquire::Retries=3 || true
           sudo apt-get install -y --no-install-recommends \
             asciidoc autoconf automake autopoint binutils bison build-essential \
             bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
