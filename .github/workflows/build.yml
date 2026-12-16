@@ -15,7 +15,7 @@ on:
         description: 'mark release as prerelease'
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -155,5 +155,7 @@ jobs:
           args+=(--notes "$notes")
           if [ "$PRERELEASE" = true ]; then
             args+=(--prerelease)
+          else
+            args+=(--latest)
           fi
           gh release create "${args[@]}"
