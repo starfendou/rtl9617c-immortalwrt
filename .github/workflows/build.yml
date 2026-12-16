@@ -1,0 +1,159 @@
+name: Build RTL9617C firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      config:
+        description: '.config profile to build'
+        required: false
+        default: 'configs/pt1570-h10-cu.config'
+      tag:
+        description: 'release tag (optional; default snapshot-YYYYMMDD)'
+        required: false
+        default: ''
+      prerelease:
+        description: 'mark release as prerelease'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ inputs.config }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/node_modules || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+            gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+
+      - name: Install Rust toolchain (rtl9617c-pon-control omci)
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          . "$HOME/.cargo/env"
+          rustup target add aarch64-unknown-linux-musl
+          cargo --version
+          rustc --version
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: rtl9617c-dl-${{ hashFiles('feeds.conf.default', 'configs/*.config') }}
+          restore-keys: |
+            rtl9617c-dl-
+
+      - name: Feeds update/install
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure
+        run: |
+          cp "${{ inputs.config }}" .config
+          make defconfig
+          echo "----- target 核对 -----"
+          grep -E 'CONFIG_TARGET_rtl9617c' .config | head -5
+          echo "----- 关键包核对（缺任何一个都报 MISSING）-----"
+          for s in luci-base rpcd-mod-ucode ucode-mod-uci ca-bundle curl yq \
+                   ip-full jsonfilter firewall4 nftables-json \
+                   kmod-inet-diag kmod-nft-socket kmod-nft-tproxy kmod-tun kmod-dummy \
+                   tailscale luci-app-tailscale-community \
+                   rtl9617c-pon-control luci-app-rtl9617c-pon \
+                   kmod-br-netfilter kmod-nft-bridge ppp-mod-pppoe; do
+            grep -qE "^CONFIG_PACKAGE_${s}=y" .config || echo "MISSING: $s"
+          done
+
+      - name: Download sources
+        run: make download -j"$(nproc)" || make download -j1 V=s
+
+      - name: Build
+        run: make -j"$(nproc)" || make -j1 V=s
+
+      - name: Collect images
+        run: |
+          ls -la bin/targets/rtl9617c/*/ || true
+          mkdir -p release
+          cp bin/targets/rtl9617c/*/*.itb release/ 2>/dev/null || true
+          cp bin/targets/rtl9617c/*/*.manifest release/ 2>/dev/null || true
+          ls -lh release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rtl9617c-${{ github.run_id }}
+          path: |
+            release/*.itb
+            release/*.manifest
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Create release
+    needs: build
+    if: inputs.tag != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rtl9617c-*
+          path: release
+          merge-multiple: true
+
+      - name: Create checksums
+        working-directory: release
+        run: sha256sum *.itb > sha256sums
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          CONFIG: ${{ inputs.config }}
+        run: |
+          args=(
+            "$RELEASE_TAG"
+            release/*.itb
+            release/*.manifest
+            release/sha256sums
+            --repo "$GITHUB_REPOSITORY"
+            --target "$GITHUB_SHA"
+            --title "RTL9617C $RELEASE_TAG"
+            --notes "RTL9617C (ImmortalWrt) snapshot from ${{ github.sha }}
+Profile: $CONFIG"
+          )
+          if [ "$PRERELEASE" = true ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}"
