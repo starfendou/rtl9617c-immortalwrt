@@ -145,20 +145,23 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           CONFIG: ${{ inputs.config }}
         run: |
-          args=(
-            "$RELEASE_TAG"
-            release/*.itb
-            release/*.manifest
-            release/sha256sums
-            --repo "$GITHUB_REPOSITORY"
-            --target "$GITHUB_SHA"
-            --title "RTL9617C $RELEASE_TAG"
-          )
           notes="RTL9617C (ImmortalWrt) snapshot, commit ${{ github.sha }}, profile $CONFIG"
-          args+=(--notes "$notes")
+          extra=()
           if [ "$PRERELEASE" = true ]; then
-            args+=(--prerelease)
+            extra+=(--prerelease)
           else
-            args+=(--latest)
+            extra+=(--latest)
           fi
-          gh release create "${args[@]}"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $RELEASE_TAG exists -> uploading assets into it"
+            gh release upload "$RELEASE_TAG" \
+              release/*.itb release/*.manifest release/sha256sums \
+              --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"
+          else
+            gh release create "$RELEASE_TAG" \
+              release/*.itb release/*.manifest release/sha256sums \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"
+          fi
