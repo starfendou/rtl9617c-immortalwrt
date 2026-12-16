@@ -150,9 +150,9 @@ jobs:
             --repo "$GITHUB_REPOSITORY"
             --target "$GITHUB_SHA"
             --title "RTL9617C $RELEASE_TAG"
-            --notes "RTL9617C (ImmortalWrt) snapshot from ${{ github.sha }}
-Profile: $CONFIG"
           )
+          notes="RTL9617C (ImmortalWrt) snapshot, commit ${{ github.sha }}, profile $CONFIG"
+          args+=(--notes "$notes")
           if [ "$PRERELEASE" = true ]; then
             args+=(--prerelease)
           fi
