@@ -86,15 +86,19 @@ jobs:
           echo "----- target 核对 -----"
           grep -E 'CONFIG_TARGET_rtl9617c' .config | head -5
           echo "----- 关键包核对（缺任何一个都报 MISSING）-----"
-          for s in luci-base rpcd-mod-ucode ucode-mod-uci ca-bundle \
+          for s in luci luci-light luci-mod-admin-full uhttpd uhttpd-mod-ubus \
+                   cgi-io luci-app-firewall luci-app-package-manager luci-theme-vantage \
+                   rpcd rpcd-mod-ucode ucode-mod-uci ca-bundle curl \
                    ip-full jsonfilter firewall4 nftables-json \
                    kmod-inet-diag kmod-nft-socket kmod-nft-tproxy kmod-tun kmod-dummy \
                    rtl9617c-pon-control luci-app-rtl9617c-pon \
+                   rtl9617c-pe-offload kmod-rtl9617c-pe luci-app-rtl9617c-pe \
+                   luci-app-rtl9617c-qos-v2 kmod-rtl9617c-dpi tc-tiny \
                    kmod-br-netfilter kmod-nft-bridge ppp-mod-pppoe; do
             grep -qE "^CONFIG_PACKAGE_${s}=y" .config || echo "MISSING: $s"
           done
           echo "----- 确认大件未编入（应为 not set）-----"
-          for s in curl yq tailscale luci-app-tailscale-community; do
+          for s in yq tailscale luci-app-tailscale-community; do
             grep -qE "^# CONFIG_PACKAGE_${s} is not set" .config || echo "WARN: $s is enabled"
           done
 
