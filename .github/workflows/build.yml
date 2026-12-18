@@ -79,6 +79,19 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
+      - name: Drop host rust build dependency
+        run: |
+          # rtl9617c-pon-control sets PKG_BUILD_DEPENDS:=rust/host, which makes the
+          # buildroot compile a full rust compiler from source (fails / takes hours).
+          # We already ship a rustup toolchain (host + aarch64-musl target) above, and the
+          # package's own Build/Compile picks cargo from ~/.cargo/bin via RTL9617C_CARGO,
+          # so just drop the host build dependency.
+          for f in $(grep -rl 'PKG_BUILD_DEPENDS.*rust/host' package feeds 2>/dev/null); do
+            echo "patching $f"
+            sed -i 's/^PKG_BUILD_DEPENDS.*rust\/host.*$/# PKG_BUILD_DEPENDS rust\/host removed by CI (using rustup toolchain)/' "$f"
+          done
+          grep -rn 'rust/host' package feeds 2>/dev/null | head -5 || echo "no rust/host build depends left"
+
       - name: Configure
         run: |
           cp "${{ inputs.config }}" .config
