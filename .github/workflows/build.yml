@@ -81,16 +81,31 @@ jobs:
 
       - name: Drop host rust build dependency
         run: |
-          # rtl9617c-pon-control sets PKG_BUILD_DEPENDS:=rust/host, which makes the
-          # buildroot compile a full rust compiler from source (fails / takes hours).
-          # We already ship a rustup toolchain (host + aarch64-musl target) above, and the
-          # package's own Build/Compile picks cargo from ~/.cargo/bin via RTL9617C_CARGO,
-          # so just drop the host build dependency.
-          for f in $(grep -rl 'PKG_BUILD_DEPENDS.*rust/host' package feeds 2>/dev/null); do
-            echo "patching $f"
-            sed -i 's/^PKG_BUILD_DEPENDS.*rust\/host.*$/# PKG_BUILD_DEPENDS rust\/host removed by CI (using rustup toolchain)/' "$f"
+          # Some packages set PKG_BUILD_DEPENDS:=rust/host (rtl9617c-pon-control, ruby's
+          # RUBY_ENABLE_YJIT/ZJIT). That makes the buildroot compile a full rust compiler
+          # from source, which fails. We already ship a rustup toolchain (host +
+          # aarch64-musl) above and the packages pick cargo from ~/.cargo/bin, so strip
+          # just the rust/host entry -- keep every other build dependency intact
+          # (ruby/host for example MUST stay or ruby's extensions fail with Error 127).
+          for f in $(grep -rl 'rust/host' package feeds 2>/dev/null); do
+            echo "== $f"
+            grep -n 'rust/host' "$f"
+            # 1) remove conditional entries like "RUBY_ENABLE_YJIT:rust/host"
+            sed -i -E 's/[A-Za-z0-9_]+:rust\/host//g' "$f"
+            # 2) remove a bare rust/host token from the dependency list
+            sed -i -E 's/(PKG_BUILD_DEPENDS[[:space:]]*:?=?[[:space:]]*.*)[[:space:]]+rust\/host([[:space:]]|$)/\1\2/g' "$f"
+            sed -i -E 's/(PKG_BUILD_DEPENDS[[:space:]]*:?=?[[:space:]]*)rust\/host([[:space:]]|$)/\1\2/g' "$f"
+            # 3) sole dependency -> comment the whole line
+            sed -i -E 's/^PKG_BUILD_DEPENDS[[:space:]]*:?=?[[:space:]]*rust\/host[[:space:]]*$/# PKG_BUILD_DEPENDS rust\/host removed by CI (rustup toolchain used)/' "$f"
+            # 4) cleaned-down-to-empty -> comment it out too
+            sed -i -E 's/^PKG_BUILD_DEPENDS[[:space:]]*:?=?[[:space:]]*$/# PKG_BUILD_DEPENDS rust\/host removed by CI (rustup toolchain used)/' "$f"
+            echo "-- after:"
+            grep -n 'PKG_BUILD_DEPENDS' "$f" || true
           done
-          grep -rn 'rust/host' package feeds 2>/dev/null | head -5 || echo "no rust/host build depends left"
+          echo "----- remaining rust/host references (should be none) -----"
+          grep -rn 'rust/host' package feeds 2>/dev/null | head -5 || echo "none"
+          echo "----- sanity: ruby/host must still be there -----"
+          grep -n 'PKG_BUILD_DEPENDS' feeds/packages/lang/ruby/Makefile
 
       - name: Configure
         run: |
