@@ -12,9 +12,8 @@
 name: RTL9617C ImmortalWrt Builder
 
 on:
-  push:
-    branches:
-      - '**'
+  # push 触发已禁用以避免每次同步上游/改配置都自动编译默认机型
+  # （默认 PROFILE=youhua_pt1500_h10_2p5g 不是本仓库目标机型，只会白烧 1 小时 runner）
   repository_dispatch:
   workflow_dispatch:
     inputs:
