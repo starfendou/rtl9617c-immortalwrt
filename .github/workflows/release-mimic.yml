@@ -1,0 +1,51 @@
+name: release-mimic
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  mimic:
+    name: mimic build.yml release job
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: download artifact from run 50591657998
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -x
+          mkdir -p release
+          gh run download 50591657998 --repo "${{ github.repository }}" \
+            --pattern 'rtl9617c-*' -D release || echo DOWNLOAD_FAILED
+          find release -type f | head -20
+
+      - name: Create checksums
+        working-directory: release
+        run: sha256sum *.itb > sha256sums || echo CHECKSUM_FAILED
+
+      - name: Create GitHub release (exact copy of build.yml logic)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: snapshot-20261220
+          PRERELEASE: false
+          CONFIG: configs/pt1570-h10-cu.config
+        run: |
+          set -x
+          notes="RTL9617C (ImmortalWrt) snapshot, commit ${{ github.sha }}, profile $CONFIG"
+          extra=()
+          if [ "$PRERELEASE" = true ]; then
+            extra+=(--prerelease)
+          else
+            extra+=(--latest)
+          fi
+          echo "--- view ---"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" || echo "view-not-found"
+          echo "--- create ---"
+          gh release create "$RELEASE_TAG" \
+            release/*.itb release/*.manifest release/sha256sums \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"
+          echo "CREATE_RC=$?"
