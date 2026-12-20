@@ -151,6 +151,7 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           CONFIG: ${{ inputs.config }}
         run: |
+          set -uo pipefail
           notes="RTL9617C (ImmortalWrt) snapshot, commit ${{ github.sha }}, profile $CONFIG"
           extra=()
           if [ "$PRERELEASE" = true ]; then
@@ -158,16 +159,44 @@ jobs:
           else
             extra+=(--latest)
           fi
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release $RELEASE_TAG exists -> uploading assets into it"
-            gh release upload "$RELEASE_TAG" \
-              release/*.itb release/*.manifest release/sha256sums \
-              --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"
-          else
-            gh release create "$RELEASE_TAG" \
-              release/*.itb release/*.manifest release/sha256sums \
-              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"
-          fi
+
+          # The upstream openwrt-builder.yml workflow (now in this repo, but only
+          # triggerable by workflow_dispatch) runs
+          #   Mattraks/delete-workflow-runs (keep_minimum_runs: 2)
+          #   gh release delete --cleanup-tag (keep_latest: 3)
+          # both of which can delete this run's tag or a previous run's artifacts.
+          # So: retry, and fall back to the REST API / upload-to-existing-release
+          # instead of failing the whole build.
+          attempt=0
+          while [ $attempt -lt 4 ]; do
+            attempt=$((attempt+1))
+            echo "=== release attempt $attempt ==="
+            # refresh the tag/branch point
+            if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "release $RELEASE_TAG exists -> uploading assets into it"
+              if gh release upload "$RELEASE_TAG" \
+                   release/*.itb release/*.manifest release/sha256sums \
+                   --repo "$GITHUB_REPOSITORY" --clobber \
+                 && gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+                   --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"; then
+                echo "RELEASE_OK (updated)"
+                exit 0
+              fi
+            else
+              echo "creating release $RELEASE_TAG"
+              if gh release create "$RELEASE_TAG" \
+                   release/*.itb release/*.manifest release/sha256sums \
+                   --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+                   --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"; then
+                echo "RELEASE_OK (created)"
+                exit 0
+              fi
+            fi
+            echo "attempt $attempt failed -> scrubbing tag and retrying"
+            # a dangling tag pointing at an unrelated commit makes release creation
+            # fail with 403/422; drop it and let gh recreate it from --target
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$RELEASE_TAG" >/dev/null 2>&1 || true
+            sleep $((attempt * 10))
+          done
+          echo "::error::could not create or update release $RELEASE_TAG after 4 attempts"
+          exit 1
