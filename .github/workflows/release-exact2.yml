@@ -1,0 +1,52 @@
+name: release-exact2
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: exact copy of build.yml release job (with download-artifact)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: download artifact (same action as build.yml)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rtl9617c-*
+          path: release
+          merge-multiple: true
+          run-id: 50591657998
+          github-token: ${{ github.token }}
+
+      - name: ls
+        run: ls -la release/
+
+      - name: Create checksums
+        working-directory: release
+        run: sha256sum *.itb > sha256sums
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: snapshot-20261220
+          PRERELEASE: false
+          CONFIG: configs/pt1570-h10-cu.config
+        run: |
+          notes="RTL9617C (ImmortalWrt) snapshot, commit ${{ github.sha }}, profile $CONFIG"
+          extra=()
+          if [ "$PRERELEASE" = true ]; then extra+=(--prerelease); else extra+=(--latest); fi
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists -> uploading"
+            gh release upload "$RELEASE_TAG" release/*.itb release/*.manifest release/sha256sums --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"
+          else
+            echo "creating"
+            gh release create "$RELEASE_TAG" \
+              release/*.itb release/*.manifest release/sha256sums \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "RTL9617C $RELEASE_TAG" --notes "$notes" "${extra[@]}"
+          fi
+          echo "CREATE_RC=$?"
