@@ -84,7 +84,7 @@ jobs:
           cp "${{ inputs.config }}" .config
           make defconfig
           echo "----- target 核对 -----"
-          grep -E 'CONFIG_TARGET_rtl9617c' .config | head -5
+          grep -E 'CONFIG_TARGET_taurus' .config | head -5
           echo "----- 关键包核对（缺任何一个都报 MISSING）-----"
           for s in luci luci-light luci-mod-admin-full uhttpd uhttpd-mod-ubus \
                    cgi-io luci-app-firewall luci-app-package-manager \
@@ -111,10 +111,10 @@ jobs:
 
       - name: Collect images
         run: |
-          ls -la bin/targets/rtl9617c/*/ || true
+          ls -la bin/targets/taurus/*/ || true
           mkdir -p release
-          cp bin/targets/rtl9617c/*/*.itb release/ 2>/dev/null || true
-          cp bin/targets/rtl9617c/*/*.manifest release/ 2>/dev/null || true
+          cp bin/targets/taurus/*/*.itb release/ 2>/dev/null || true
+          cp bin/targets/taurus/*/*.manifest release/ 2>/dev/null || true
           ls -lh release/
 
       - uses: actions/upload-artifact@v4
